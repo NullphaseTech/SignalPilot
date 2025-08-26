@@ -7,8 +7,9 @@ const byte BUFFER_SIZE = 32;
 char inputBuffer[BUFFER_SIZE];
 byte inputPos = 0;
 
-int midiNote = 0;
-int noteState = 0;
+const int BASE_NOTE = 36;
+int gateId = 0;
+int value = 0;
 
 void setup() {
   Serial.begin(115200);
@@ -23,7 +24,7 @@ void setup() {
   pinMode(5, OUTPUT);
 }
 
-void loop() {
+/* void loop() {
   while (Serial.available() > 0) {
     char inChar = Serial.read();
     if (inChar == 'n') {
@@ -36,6 +37,42 @@ void loop() {
       }
     }
   }
+} */
+
+void loop() {
+  while (Serial.available() >= 2) {
+    byte gateId = Serial.read();   // 0–127
+    byte value = Serial.read();  // 0/1 oder auch 0–127 wenn CV
+    if (gateId == 0) digitalWrite(2, value);
+    if (gateId == 1) digitalWrite(3, value);
+    if (gateId == 2) digitalWrite(4, value);
+    if (gateId == 3) digitalWrite(5, value);
+
+    if (gateId == 4) {
+      /*int dacValue = map(noteState, 0, 127, 0, 4095);
+      sendValue(dacValue);*/
+      sendCV(value);
+    }
+  }
+}
+
+void sendCV(int midiNote) {
+  // Schrittgröße pro Halbton (für 1 V/Oct)
+  const float stepsPerSemitone = 4096.0f / 60.0f; // 4096 steps für 5V = 60 Halbtöne max
+  // Alternative exakter: 819.2 / 12 ≈ 68.27 steps
+  // aber oben ist einfacher
+  
+  int semitone = midiNote - BASE_NOTE;   // Abstand zur Basisnote
+  if (semitone < 0) semitone = 0;
+
+  // CV-Berechnung
+  int dacValue = (int)(semitone * stepsPerSemitone);
+
+  // Clamp, damit nicht über 5 V rausgeht
+  if (dacValue > 4095) dacValue = 4095;
+  if (dacValue < 0) dacValue = 0;
+
+  sendValue(dacValue);
 }
 
 void sendHeader() {
@@ -50,12 +87,12 @@ void sendHeader() {
   CLOCK
 }
 
-void sendValue(int value) {
+void sendValue(int dacValue) {
   
   digitalWrite(CS,0);
   sendHeader();
   for(int i=11;i>=0;i--){
-    digitalWrite(DA,((value&(1<<i)))>>i);
+    digitalWrite(DA,((dacValue&(1<<i)))>>i);
     CLOCK
   }
   digitalWrite(CS,1);
@@ -64,32 +101,32 @@ void sendValue(int value) {
 void parseMessage(char* msg) {
   char* token = strtok(msg, " ");
   if (token != NULL) {
-    midiNote = atoi(token);
+    gateId = atoi(token);
 
     token = strtok(NULL, " ");
     if (token != NULL) {
-      noteState = atoi(token);
+      value = atoi(token);
 
-      if (midiNote == 0) {
+      if (gateId == 0) {
 
-        digitalWrite(2, noteState == 1);
+        digitalWrite(2, value == 1);
       } 
 
-      if (midiNote == 1)  {
-        digitalWrite(3, noteState == 1);
+      if (gateId == 1)  {
+        digitalWrite(3, value == 1);
       }
 
-      if (midiNote == 2) {
+      if (gateId == 2) {
 
-        digitalWrite(4, noteState == 1);
+        digitalWrite(4, value == 1);
       } 
 
-      if (midiNote == 3)  {
-        digitalWrite(5, noteState == 1);
+      if (gateId == 3)  {
+        digitalWrite(5, value == 1);
       }
 
-      if(midiNote == 4) {
-        int dacValue = map(noteState, 0, 127, 0, 4095);
+      if(gateId == 4) {
+        int dacValue = map(value, 0, 127, 0, 4095);
         sendValue(dacValue);
       }
     }
